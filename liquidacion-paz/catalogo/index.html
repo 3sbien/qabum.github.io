@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f6f3ec">
+  <meta name="theme-color" content="#FFD43B">
   <title>SALE | All must go!</title>
   <link rel="icon" type="image/svg+xml" href="../qabum-logo.svg">
   <style>
-:root{--olive:#46513b;--ink:#292e25;--muted:#6d7065;--paper:#f6f3ec;--line:#dedfd3}
+:root{--olive:#243821;--ink:#292e25;--muted:#6d7065;--paper:#FFF2B8;--line:#DDD09B}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}
-.head{max-width:1240px;margin:auto;padding:28px 32px 25px;display:flex;align-items:center;justify-content:space-between;gap:24px;border-bottom:1px solid var(--line)}
+.head{max-width:none;margin:0;background:#FFD43B;padding:28px max(32px,calc((100% - 1176px)/2)) 25px;display:flex;align-items:center;justify-content:space-between;gap:24px;border-bottom:1px solid var(--line)}
 .head h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(44px,7vw,68px);font-weight:400;letter-spacing:-.055em;line-height:.95;margin:0;color:var(--olive)}
 .tagline{margin:0;font-family:Georgia,"Times New Roman",serif;font-size:clamp(21px,3vw,30px);font-style:italic;color:var(--olive)}
 .wrap{max-width:1240px;margin:auto;padding:24px 32px 48px}
@@ -19,11 +19,11 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .intro p{margin:0;font-size:13px;color:var(--muted)}
 .updated{font-size:11px;color:var(--muted)}
 .filters{display:grid;grid-template-columns:1.4fr .8fr .8fr;gap:12px;margin:20px 0 24px}
-.filters input,.filters select{min-width:0;width:100%;height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#fbfaf6;color:var(--ink);font:inherit;font-size:14px}
+.filters input,.filters select{min-width:0;width:100%;height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:14px}
 .filters input::placeholder{color:var(--muted)}
 :focus-visible{outline:3px solid #8b986e;outline-offset:3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
-.card{min-width:0;border:1px solid #e6e5dc;border-radius:14px;overflow:hidden;background:#fffefa;box-shadow:0 6px 22px rgba(45,48,32,.035);scroll-margin-top:24px;display:flex;flex-direction:column}
+.card{min-width:0;border:1px solid #e6e5dc;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 6px 22px rgba(45,48,32,.035);scroll-margin-top:24px;display:flex;flex-direction:column}
 .card.focused{outline:3px solid #8b986e;outline-offset:4px}
 .photo{height:clamp(280px,28vw,370px);background:#eae8df;position:relative;display:flex;align-items:center;justify-content:center;color:var(--muted);overflow:hidden}
 .slides{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}.slides::-webkit-scrollbar{display:none}
@@ -44,7 +44,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .wa-item:hover{background:#343f2b}.wa-item svg{width:20px;height:20px;flex:none}
 .sold .slides img{filter:grayscale(.7);opacity:.75}.sold .wa-item{display:none}
 .empty,.loading{grid-column:1/-1;padding:40px 24px;border:1px dashed var(--line);border-radius:12px;text-align:center;color:var(--muted)}
-.contact{margin-top:32px;padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:#eeeee4;color:var(--olive);display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;font-size:14px}.contact[hidden]{display:none}.contact a{color:var(--olive);font-weight:600;text-underline-offset:4px}
+.contact{margin-top:32px;padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:#FFE895;color:var(--olive);display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;font-size:14px}.contact[hidden]{display:none}.contact a{color:var(--olive);font-weight:600;text-underline-offset:4px}
 footer{max-width:1176px;margin:auto;padding:24px 16px 30px;text-align:center;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}footer a{color:var(--muted);font-weight:600;text-decoration:none}
 @media(min-width:1100px){.grid{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}}
 @media(max-width:700px){.head{padding:24px 20px 20px}.wrap{padding:20px 16px 32px}.intro{gap:8px}.intro h2{font-size:23px}.updated{font-size:10px}.filters{grid-template-columns:1fr 1fr;gap:8px;margin:16px 0 20px}.filters input{grid-column:1/-1}.filters input,.filters select{font-size:16px;padding:10px}.grid{grid-template-columns:1fr;gap:20px}.photo{height:auto;aspect-ratio:4/3}.body{padding:18px 18px 16px}.body h2{font-size:25px}.item-actions{padding:0 18px 18px}.contact{padding:18px}.tagline{font-size:23px}}
