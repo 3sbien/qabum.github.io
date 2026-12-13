@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="brand.css" />
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
-  <script defer src="app.js"></script>
-  <script defer src="brand.js"></script>
+  <script defer src="app.js?v=20261213"></script>
+  <script defer src="brand.js?v=20261213"></script>
   <script defer src="/liquidacion-paz/share.js?v=1"></script>
 </head>
 <body>
@@ -35,7 +35,7 @@
     <button data-tab="settings" class="tab">Ajustes</button>
   </nav>
 
-  <main>
+  <main><div class="notice" role="status" id="syncNotice">Comprobando sesión…</div><div id="recovery" hidden class="notice"></div>
     <section id="dashboard" class="panel active">
       <div id="storageNotice" class="notice"></div>
       <div id="metrics" class="metrics"></div>
@@ -53,7 +53,7 @@
       <div class="section-head"><div><h2 id="formTitle">Nuevo artículo</h2><p>Sube fotos y registra sólo lo necesario. Puedes completar detalles después.</p></div></div>
       <form id="itemForm" class="form-card">
         <input type="hidden" id="itemId" />
-        <div class="field full"><label for="photos">Fotos (hasta 5)</label><input id="photos" type="file" accept="image/*" capture="environment" multiple /><small>Las imágenes se comprimen automáticamente para no llenar el iPhone.</small><div id="photoPreview" class="photo-preview"></div></div>
+        <div class="field full"><label for="photos">Fotos (hasta 5)</label><input id="photos" type="file" accept="image/*" multiple /><small>Elige fotos de tu biblioteca o toma una foto. Puedes añadir hasta 5.</small><div id="photoPreview" class="photo-preview"></div></div>
         <div class="field full"><label for="title">Qué es *</label><input id="title" required maxlength="90" placeholder="Ej. Mesa de comedor de madera" /></div>
         <div class="field full"><label for="description">Descripción breve</label><textarea id="description" rows="3" maxlength="450" placeholder="Estado, tamaño aproximado, marca, material, etc."></textarea></div>
         <div class="field"><label for="category">Categoría</label><input id="category" list="categoryList" placeholder="Muebles" /><datalist id="categoryList"><option>Muebles</option><option>Electrodomésticos</option><option>Decoración</option><option>Cocina</option><option>Ropa</option><option>Accesorios</option><option>Tecnología</option><option>Herramientas</option><option>Libros</option><option>Arte</option><option>Otros</option></datalist></div>

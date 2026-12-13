@@ -84,6 +84,9 @@
   function escapeHtml(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function setCloudError(text=''){const el=document.getElementById('cloudError');if(el)el.textContent=text;}
   function setCloudState(kind,text){
+    const notice=document.getElementById('syncNotice');
+    notice.hidden=kind==='synced';
+    notice.textContent=!teamMember&&cloudReady?'Sin acceso activo. En Ajustes, exporta un respaldo si tienes artículos locales y luego inicia sesión.':kind==='error'||kind==='pending'?'Sincronización pendiente. Revisa tu conexión y usa Ajustes → Sincronizar ahora.':text;
     const box=document.getElementById('cloudStatus');if(box){box.className=`cloud-status ${kind}`;box.innerHTML=`<span>Estado</span><strong>${escapeHtml(text)}</strong>`;}
     const head=document.getElementById('cloudHeaderStatus');if(head){head.className=`cloud-header-status ${kind}`;const t=document.getElementById('cloudHeaderText');if(t)t.textContent=text;}
   }
@@ -111,7 +114,7 @@
       document.getElementById('cloudUserLabel').textContent=cloudUser.email||cloudUser.name||'Cuenta activa';
       const role=document.getElementById('cloudRole');role.textContent=teamMember?(teamMember.role==='OWNER'?'Propietaria':'Administrador'):'Sin acceso';
       const note=document.getElementById('cloudAccessNote'),sync=document.getElementById('cloudSync'),cat=document.getElementById('cloudCatalogLink');
-      if(teamMember){note.textContent='';sync.disabled=false;cat.classList.remove('cloud-hidden');setCloudState(dirty?'pending':'synced',dirty?'Pendiente':'Sincronizado');}
+      if(teamMember){note.textContent='';sync.disabled=false;cat.classList.remove('cloud-hidden');setCloudState('waiting','Verificando inventario');}
       else{note.textContent='La cuenta está creada pero todavía no ha sido habilitada como administradora de Paz\'s Sale.';sync.disabled=true;cat.classList.add('cloud-hidden');setCloudState('pending','Pendiente autorización');}
     }else{
       guest.classList.remove('cloud-hidden');logged.classList.add('cloud-hidden');setCloudState(cloudReady?'offline':'waiting',cloudReady?'Sin sesión':'Conectando');
@@ -122,88 +125,126 @@
     setCloudError('');
     try{await api('logout',{method:'POST',body:{}});}catch(e){console.warn(e);}
     cloudUser=null;teamMember=null;renderCloudSession();
-    if(typeof refresh==='function')await refresh();
+    document.getElementById('recovery').hidden=true;if(typeof refresh==='function')await refresh();
   }
 
-  async function fetchRemoteRows(){const d=await api('items');return d?.items||[];}
-  async function saveRemoteItem(item){return api('items',{method:'PUT',body:{item}});}
+  async function fetchRemoteRows(){const d=await api('items');if(!Array.isArray(d?.items))throw Error('Respuesta de inventario incompleta');return d.items;}
+  async function saveRemoteItem(item){const result=await api('items',{method:'PUT',body:{item}});if(!result?.ok)throw Error('Guardado sin confirmar');return result;}
   async function deleteRemoteItem(id){return api(`items?id=${encodeURIComponent(id)}`,{method:'DELETE'});}
   async function deleteAllRemote(){return api('items?all=1',{method:'DELETE'});}
   async function fetchRemoteSettings(){const d=await api('settings');return d?.settings||null;}
   async function saveRemoteSettings(){return api('settings',{method:'PUT',body:{settings:localGetSettings()}});}
 
-  async function replaceLocal(list){await localClear();for(const item of list)await localPut(item);}
-  function itemTime(item){const t=new Date(item?.updatedAt||item?.createdAt||0).getTime();return Number.isFinite(t)?t:0;}
-  function updateVisibleItems(list){
-    try{items=[...list].sort((a,b)=>new Date(b.updatedAt||b.createdAt)-new Date(a.updatedAt||a.createdAt));if(typeof renderAll==='function')renderAll();}catch(e){console.warn(e);}
+  const pendingKey='qabum_paz_pending_item_ids_v2';
+  const previousIds='paz_confirmed_ids_v3';
+  const readList=key=>JSON.parse(localStorage.getItem(key)||'[]');
+  let serial=Promise.resolve();
+  function queue(fn){const next=serial.then(fn,fn);serial=next.catch(()=>{});return next}
+  function writeBatch(changes,removed=[]){
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readwrite'),s=tx.objectStore(STORE);
+      tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||Error('Almacenamiento no disponible'));
+      for(const id of removed)s.delete(id);
+      for(const row of changes)s.put(row);
+    });
   }
-
-  async function mergeCloudAndLocal(){
-    const local=await localGetAll();const rows=await fetchRemoteRows();const remote=rows.map(r=>r.payload).filter(Boolean);const lastSync=new Date(localStorage.getItem(LAST_SYNC_KEY)||0).getTime()||0;
-    if(!rows.length&&local.length&&teamMember?.role==='OWNER'){
-      for(const item of local)await saveRemoteItem(item);
-      return local;
+  let recoveryIds=new Set();
+  function showRecovery(rows){
+    recoveryIds=new Set(rows.map(r=>r.id));
+    const box=document.getElementById('recovery');box.replaceChildren();box.hidden=!rows.length;
+    if(!rows.length)return;
+    box.append('Solo en este dispositivo. Revisa antes de publicar:');
+    for(const row of rows){
+      const line=document.createElement('p'),btn=document.createElement('button');
+      btn.type='button';btn.className='btn ghost';btn.textContent='Recuperar y publicar';
+      line.append(document.createTextNode(row.title+' · '+(row.photos||[]).length+' foto(s) '),btn);
+      btn.onclick=async()=>{
+        if(!teamMember||!confirm('¿Publicar “'+row.title+'” en el catálogo compartido?'))return;
+        btn.disabled=true;
+        try{await dbPut({...row,updatedAt:new Date().toISOString()});await refresh()}
+        catch(e){alert('No se pudo recuperar. Conserva el respaldo.')}
+        finally{btn.disabled=false}
+      };
+      box.append(line);
     }
-    for(const id of getDeleteQueue())await deleteRemoteItem(id);setDeleteQueue([]);
-    const rmap=new Map(remote.map(i=>[i.id,i]));
-    if(dirty){
-      for(const li of local){
-        const ri=rmap.get(li.id);
-        if(ri){if(itemTime(li)>itemTime(ri)){await saveRemoteItem(li);rmap.set(li.id,li);}}
-        else if(itemTime(li)>lastSync){await saveRemoteItem(li);rmap.set(li.id,li);}
-      }
-    }
-    return [...rmap.values()];
   }
-
-  async function syncSettings(){
-    const remote=await fetchRemoteSettings();
-    if(remote)localSaveSettings(remote);else await saveRemoteSettings();
+  async function upload(row){
+    const copy=structuredClone(row);delete copy._pendingOwner;
+    await window.PazSalePhotos.prepare(copy);
+    await saveRemoteItem(copy);
+    await writeBatch([copy]);
+    return copy;
   }
-
-  async function syncAll(showMessage=false){
-    if(syncing)return;if(!cloudUser||!teamMember){if(showMessage)setCloudError('Esta cuenta todavía no tiene acceso al equipo.');return;}
+  async function reconcile(showMessage=false){
+    if(!teamMember?.owner_user_id||!cloudUser)return false;
     syncing=true;setCloudError('');setCloudState('waiting','Sincronizando');
     try{
-      const merged=await mergeCloudAndLocal();await replaceLocal(merged);await syncSettings();clearDirty();localStorage.setItem(LAST_SYNC_KEY,new Date().toISOString());
-      updateVisibleItems(merged);setCloudState('synced',`Sincronizado · ${merged.length}`);if(showMessage&&typeof toast==='function')toast('Inventario compartido actualizado');
-    }catch(e){console.error('Paz Sale sync failed',e);markDirty();setCloudError(e?.message||'No se pudo sincronizar.');setCloudState('error','Pendiente');}
-    finally{syncing=false;}
-  }
+      const remote=new Map((await fetchRemoteRows()).map(r=>[r.payload.id,r.payload]));
+      const local=await localGetAll(),legacy=new Set(readList(pendingKey)),known=new Set(readList(previousIds));
 
-  function wrapStorageFunctions(){
-    if(wrapped||typeof dbGetAll!=='function'||!db)return false;wrapped=true;
-    localGetAll=dbGetAll;localPut=dbPut;localDelete=dbDelete;localClear=dbClear;localGetSettings=getSettings;localSaveSettings=saveSettings;
-
-    dbGetAll=async function(){
-      if(cloudUser&&teamMember&&!dirty&&!syncing){
-        try{const rows=await fetchRemoteRows();const remote=rows.map(r=>r.payload).filter(Boolean);await replaceLocal(remote);return remote;}catch(e){console.warn(e);setCloudState('error','Sin conexión');}
+      const recovery=[],changes=[],removed=[],blocked=new Set();
+      let failed=false;
+      for(const row of local){
+        const other=remote.get(row.id);
+        if(row._pendingOwner){
+          if(row._pendingOwner!==teamMember.owner_user_id){blocked.add(row.id);failed=true;continue}
+          if(other&&Date.parse(other.updatedAt)>Date.parse(row.updatedAt)){
+            blocked.add(row.id);failed=true;setCloudError('Hay una versión más reciente. Exporta un respaldo antes de editar.');continue;
+          }
+          try{remote.set(row.id,await upload(row))}
+          catch(err){failed=true;blocked.add(row.id);setCloudError(err.message)}
+        }else if(!other){
+          if(legacy.has(row.id)||!known.has(row.id))recovery.push(row);
+          else if(known.has(row.id))removed.push(row.id);
+        }else if(legacy.has(row.id)&&Date.parse(row.updatedAt)>Date.parse(other.updatedAt)){
+          blocked.add(row.id);failed=true;setCloudError('Edición local pendiente. Revisa la ficha y vuelve a guardar.');
+        }
       }
-      return localGetAll();
-    };
-
-    dbPut=async function(item){
-      await localPut(item);markDirty();
-      if(cloudUser&&teamMember){try{await saveRemoteItem(item);await syncAll(false);}catch(e){console.error(e);markDirty();setCloudError(e?.message||'Pendiente de sincronizar');}}
-    };
-
-    dbDelete=async function(id){
-      await localDelete(id);addDelete(id);markDirty();
-      if(cloudUser&&teamMember){try{await syncAll(false);}catch(e){console.error(e);}}
-    };
-
-    dbClear=async function(){
-      await localClear();setDeleteQueue([]);markDirty();
-      if(cloudUser&&teamMember){try{await deleteAllRemote();clearDirty();localStorage.setItem(LAST_SYNC_KEY,new Date().toISOString());setCloudState('synced','Sincronizado · 0');}catch(e){console.error(e);markDirty();setCloudError(e?.message||'Pendiente de sincronizar');}}
-    };
-
-    const sf=document.getElementById('settingsForm');if(sf)sf.addEventListener('submit',()=>setTimeout(async()=>{
-      if(cloudUser&&teamMember){try{await saveRemoteSettings();setCloudState('synced','Sincronizado');}catch(e){markDirty();setCloudError(e?.message||'No se guardaron los ajustes en la nube.');}}
-      else markDirty();
-    },0));
+      const old=new Map(local.map(x=>[x.id,x]));
+      for(const [id,row] of remote)if(!blocked.has(id)&&JSON.stringify(old.get(id))!==JSON.stringify(row))changes.push(row);
+      if(changes.length||removed.length)await writeBatch(changes,removed);
+      localStorage.setItem(previousIds,JSON.stringify([...remote.keys()]));
+      localStorage.setItem(pendingKey,JSON.stringify([...new Set([...recovery.map(r=>r.id),...[...blocked].filter(id=>legacy.has(id))])]));
+      showRecovery(recovery);
+      const visible=[...remote.values()].filter(r=>!blocked.has(r.id)).concat(local.filter(r=>blocked.has(r.id)));
+      items=visible.sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+      renderDashboard();renderInventory();renderSales();renderCatalog();
+      if(!document.querySelector('#settings.active')||showMessage){
+        const settings=await fetchRemoteSettings();if(settings){localSaveSettings(settings);renderSettings()}
+      }
+      if(failed||recovery.length){markDirty();if(!failed)setCloudState('waiting','Inventario actualizado. Revisa las fichas locales antes de publicarlas.');return false}
+      clearDirty();localStorage.setItem(LAST_SYNC_KEY,new Date().toISOString());
+      setCloudState('synced','Sincronizado · '+items.length);
+      if(showMessage)toast('Inventario compartido actualizado');
+      return true;
+    }catch(e){markDirty();setCloudError(e.message);return false}
+    finally{syncing=false}
+  }
+  function syncAll(show=false){return queue(()=>reconcile(show))}
+  function wrapStorageFunctions(){
+    if(wrapped||!db)return false;wrapped=true;
+    localGetAll=dbGetAll;localDelete=dbDelete;localClear=dbClear;localSaveSettings=saveSettings;localGetSettings=getSettings;
+    dbPut=item=>queue(async()=>{
+      if(!teamMember?.owner_user_id)throw Error('Inicia sesión');
+      const pending={...item,_pendingOwner:teamMember.owner_user_id};
+      await writeBatch([pending]);markDirty();
+      await reconcile();
+      return !(await localGetAll()).some(r=>r.id===item.id&&r._pendingOwner);
+    });
+    dbDelete=id=>queue(async()=>{
+      if(!teamMember)return false;
+      try{await deleteRemoteItem(id);await writeBatch([],[id]);await reconcile();return true}
+      catch(e){setCloudError(e.message);markDirty();return false}
+    });
+    dbClear=()=>queue(async()=>{
+      if(!teamMember)throw Error('Inicia sesión');
+      await deleteAllRemote();await localClear();localStorage.removeItem(pendingKey);localStorage.removeItem(previousIds);
+    });
+    document.getElementById('settingsForm').addEventListener('submit',()=>{
+      if(teamMember)queue(async()=>{try{await saveRemoteSettings();toast('Ajustes sincronizados')}catch(e){markDirty();setCloudError(e.message)}});
+    });
     return true;
   }
-
   function safeToPoll(){
     if(document.visibilityState!=='visible'||syncing||!cloudUser||!teamMember)return false;
     if(document.querySelector('dialog[open]'))return false;
@@ -211,6 +252,7 @@
   }
   function startAutoSync(){
     setInterval(()=>{if(safeToPoll())syncAll(false);},5000);
+    window.addEventListener('online',()=>syncAll(false));
     window.addEventListener('focus',()=>{if(safeToPoll())syncAll(false);});
     document.addEventListener('visibilitychange',()=>{if(safeToPoll())syncAll(false);});
   }
@@ -222,6 +264,6 @@
     cloudReady=true;await refreshSession();if(cloudUser&&teamMember)await syncAll(false);else renderCloudSession();startAutoSync();
   }
 
-  window.PazSaleCloud={sync:()=>syncAll(true),getUser:()=>cloudUser,getTeam:()=>teamMember,refreshSession};
+  window.PazSaleCloud={isRecovery:id=>recoveryIds.has(id),sync:()=>syncAll(true),getUser:()=>cloudUser,getTeam:()=>teamMember,refreshSession};
   initCloud();
 })();

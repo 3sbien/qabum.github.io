@@ -119,6 +119,7 @@ document.getElementById('photos').addEventListener('change',async e=>{
   const remaining=5-editingPhotos.length;
   const files=[...e.target.files].slice(0,remaining);
   if(!files.length) return;
+  window.processingPhotos=true;e.target.disabled=true;
   toast('Procesando fotos…');
   try{
     for(const f of files){
@@ -132,18 +133,9 @@ document.getElementById('photos').addEventListener('change',async e=>{
     console.error(err);
     toast('No pude procesar una de las fotos');
   }finally{
-    e.target.value='';
+    e.target.value='';e.target.disabled=false;window.processingPhotos=false;
   }
 },true);
-
-const baseDbPut=dbPut;
-dbPut=async function(item){
-  const samePhotoSet=Array.isArray(item?.photos) && item.photos.length===editingPhotos.length && item.photos.every((p,i)=>p===editingPhotos[i]);
-  if(samePhotoSet && editingOriginalPhotos.length===editingPhotos.length){
-    item.photoOriginals=[...editingOriginalPhotos];
-  }
-  return baseDbPut(item);
-};
 
 const baseEditItem=window.editItem;
 window.editItem=(id)=>{

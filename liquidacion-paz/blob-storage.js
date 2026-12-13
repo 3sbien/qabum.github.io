@@ -2,11 +2,7 @@
 (function(){
   const DATA_PREFIX='data:image/';
   const PRIVATE_PATH='/api/paz-photos?action=private&src=';
-  let migrating=false;
 
-  function hasTeam(){
-    try{return Boolean(window.PazSaleCloud?.getTeam?.())}catch{return false}
-  }
 
   function isDataImage(v){return typeof v==='string'&&v.startsWith(DATA_PREFIX)}
   function isBlobPublic(v){
@@ -27,15 +23,6 @@
     return data;
   }
 
-  function captureEditingOriginals(item){
-    try{
-      const same=Array.isArray(item?.photos)&&Array.isArray(editingPhotos)&&item.photos.length===editingPhotos.length&&item.photos.every((p,i)=>p===editingPhotos[i]);
-      if(same&&Array.isArray(editingOriginalPhotos)&&editingOriginalPhotos.length===editingPhotos.length){
-        item.photoOriginals=[...editingOriginalPhotos];
-      }
-    }catch(_){ }
-  }
-
   async function uploadDataImage(kind,itemId,index,dataUrl){
     const d=await photoApi('POST',{kind,itemId,index,dataUrl});
     if(!d?.url)throw new Error('No se recibió la URL de la foto.');
@@ -44,7 +31,7 @@
 
   async function migrateItemPhotos(item){
     if(!item||!item.id)return false;
-    captureEditingOriginals(item);
+
     let changed=false;
 
     const photos=Array.isArray(item.photos)?[...item.photos]:[];
@@ -85,55 +72,5 @@
     }
   }
 
-  const baseDbPut=dbPut;
-  dbPut=async function(item){
-    const before=items.find(x=>x.id===item?.id);
-    if(hasTeam()){
-      try{
-        await migrateItemPhotos(item);
-        await cleanupRemoved(before,item);
-      }catch(e){
-        console.error('Paz Sale photo upload failed',e);
-        if(typeof toast==='function')toast('Foto guardada localmente; queda pendiente subirla a la nube');
-      }
-    }
-    return baseDbPut(item);
-  };
-
-  const baseDbDelete=dbDelete;
-  dbDelete=async function(id){
-    const before=items.find(x=>x.id===id);
-    const refs=blobRefs(before);
-    const result=await baseDbDelete(id);
-    if(refs.length&&hasTeam()){
-      try{await photoApi('DELETE',{urls:refs})}catch(e){console.warn('Blob cleanup pending',e)}
-    }
-    return result;
-  };
-
-  async function migrateExisting(){
-    if(migrating)return;
-    migrating=true;
-    try{
-      for(let attempt=0;attempt<120;attempt++){
-        if(!hasTeam()){
-          await new Promise(r=>setTimeout(r,1000));
-          continue;
-        }
-        const candidates=[...items].filter(i=>(i.photos||[]).some(isDataImage)||(i.photoOriginals||[]).some(isDataImage));
-        if(!candidates.length)return;
-        for(const source of candidates){
-          const item=typeof structuredClone==='function'?structuredClone(source):JSON.parse(JSON.stringify(source));
-          try{
-            const changed=await migrateItemPhotos(item);
-            if(changed)await baseDbPut(item);
-          }catch(e){console.warn('Existing photo migration pending',source?.id,e)}
-        }
-        return;
-      }
-    }finally{migrating=false;}
-  }
-
-  window.PazSalePhotos={migrate:()=>migrateExisting()};
-  setTimeout(migrateExisting,1200);
+  window.PazSalePhotos={prepare:migrateItemPhotos,cleanup:cleanupRemoved};
 })();

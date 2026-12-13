@@ -56,7 +56,7 @@ function statusLabel(s){return ({DISPONIBLE:'Disponible',PUBLICADO:'Publicado',R
 function conditionLabel(s){return ({MUY_BUENO:'Muy bueno',BUENO:'Bueno',REGULAR:'Regular',NUEVO:'Nuevo / sin uso'})[s]||s}
 
 async function refresh(){
-  items=(await dbGetAll()).sort((a,b)=>new Date(b.updatedAt||b.createdAt)-new Date(a.updatedAt||a.createdAt));
+  items=(await dbGetAll()).filter(i=>!window.PazSaleCloud?.isRecovery(i.id)).sort((a,b)=>new Date(b.updatedAt||b.createdAt)-new Date(a.updatedAt||a.createdAt));
   renderAll();
 }
 function renderAll(){renderDashboard();renderInventory();renderSales();renderCatalog();renderSettings();renderStorageNotice()}
@@ -156,7 +156,13 @@ $('photos').addEventListener('change',async e=>{
 
 $('itemForm').addEventListener('submit',async e=>{
   e.preventDefault();
-  const id=$('itemId').value||uid();const existing=items.find(i=>i.id===id);
+  if(window.processingPhotos)return toast('Espera a que terminen de procesarse las fotos.');
+  if(!canWrite())return;
+  const button=e.currentTarget.querySelector('[type="submit"]');
+  if(button.disabled)return;
+  button.disabled=true;button.textContent='Guardando…';
+  try{
+  const id=$('itemId').value||uid();$('itemId').value=id;const existing=items.find(i=>i.id===id);
   const item={
     id,createdAt:existing?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),
     title:$('title').value.trim(),description:$('description').value.trim(),category:$('category').value.trim(),condition:$('condition').value,
@@ -165,7 +171,11 @@ $('itemForm').addEventListener('submit',async e=>{
   };
   if(existing && num(existing.askingPrice)!==item.askingPrice) item.priceHistory.push({type:'PUBLICACION',old:num(existing.askingPrice),new:item.askingPrice,at:new Date().toISOString()});
   if(item.status==='VENDIDO'&&!item.sale) item.sale={buyerName:'',buyerPhone:'',date:today(),price:item.askingPrice,payments:[],priceHistory:[]};
-  await dbPut(item);resetItemForm();await refresh();showTab('inventory');toast('Artículo guardado');
+  if(typeof editingOriginalPhotos!=='undefined'&&editingOriginalPhotos.length===item.photos.length)item.photoOriginals=[...editingOriginalPhotos];
+  const ok=await dbPut(item);resetItemForm();await refresh();showTab('inventory');
+  toast(ok?'Artículo sincronizado':'Guardado solo en este dispositivo. Pendiente de sincronizar.');
+  }catch(err){console.error(err);alert('No se pudo completar el guardado. Conserva esta ficha abierta y revisa el almacenamiento.');}
+  finally{button.disabled=false;button.textContent='Guardar artículo';}
 });
 
 function resetItemForm(){
@@ -179,7 +189,7 @@ window.editItem=(id)=>{
   $('quickPrice').value=i.quickPrice||'';$('suggestedPrice').value=i.suggestedPrice||'';$('maxPrice').value=i.maxPrice||'';$('askingPrice').value=i.askingPrice||'';$('minimumPrice').value=i.minimumPrice||'';$('itemStatus').value=i.status||'DISPONIBLE';$('marketNotes').value=i.marketNotes||'';
   editingPhotos=[...(i.photos||[])];renderPhotoPreview();$('formTitle').textContent='Editar artículo';$('cancelEdit').classList.remove('hidden');showTab('new');
 };
-window.removeItem=async(id)=>{const i=items.find(x=>x.id===id);if(!i)return;if(!confirm(`¿Eliminar “${i.title}” y todo su historial de venta/pagos?`))return;await dbDelete(id);await refresh();toast('Artículo eliminado')};
+window.removeItem=async(id)=>{if(!canWrite())return;const i=items.find(x=>x.id===id);if(!i)return;if(!confirm(`¿Eliminar “${i.title}” y todo su historial de venta/pagos?`))return;if(await dbDelete(id)){await refresh();toast('Artículo eliminado')}else toast('No se confirmó la eliminación')};
 
 window.openSale=(id)=>{
   const i=items.find(x=>x.id===id);if(!i)return;activeSaleItem=structuredClone(i);activeSaleItem.sale=activeSaleItem.sale||{buyerName:'',buyerPhone:'',date:today(),price:activeSaleItem.askingPrice,payments:[],priceHistory:[]};
@@ -208,17 +218,17 @@ $('saveSale').addEventListener('click',async()=>{
   activeSaleItem.sale.buyerName=$('buyerName').value.trim();activeSaleItem.sale.buyerPhone=$('buyerPhone').value.trim();activeSaleItem.sale.date=$('saleDate').value||today();
   activeSaleItem.sale.price=newPrice;activeSaleItem.sale.priceHistory=activeSaleItem.sale.priceHistory||[];
   if(oldPrice&&Math.abs(oldPrice-newPrice)>.005)activeSaleItem.sale.priceHistory.push({old:oldPrice,new:newPrice,at:new Date().toISOString()});
-  activeSaleItem.status='VENDIDO';activeSaleItem.updatedAt=new Date().toISOString();await dbPut(activeSaleItem);$('saleDialog').close();activeSaleItem=null;await refresh();toast('Venta y cobros guardados');
+  activeSaleItem.status='VENDIDO';activeSaleItem.updatedAt=new Date().toISOString();if(!canWrite())return;const synced=await dbPut(activeSaleItem);$('saleDialog').close();activeSaleItem=null;await refresh();toast(synced?'Venta y cobros sincronizados':'Venta guardada solo en este dispositivo. Sincronización pendiente.');
 });
 
-$('settingsForm').addEventListener('submit',e=>{e.preventDefault();saveSettings({catalogTitle:$('catalogTitle').value.trim(),contactName:$('contactName').value.trim(),contactPhone:$('contactPhone').value.trim(),locationText:$('locationText').value.trim()});toast('Ajustes guardados')});
+$('settingsForm').addEventListener('submit',e=>{e.preventDefault();if(!canWrite())return;saveSettings({catalogTitle:$('catalogTitle').value.trim(),contactName:$('contactName').value.trim(),contactPhone:$('contactPhone').value.trim(),locationText:$('locationText').value.trim()});toast('Guardando ajustes…')});
 
 $('exportBackup').addEventListener('click',async()=>{
   const payload={app:'Qabum Liquidación Paz',version:1,exportedAt:new Date().toISOString(),settings:getSettings(),items:await dbGetAll()};
   const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`Qabum_Paz_Respaldo_${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);localStorage.setItem(BACKUP_KEY,new Date().toISOString());renderStorageNotice();renderSettings();toast('Respaldo descargado');
 });
 $('importBackup').addEventListener('change',async e=>{
-  const file=e.target.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!Array.isArray(data.items))throw new Error('Formato inválido');if(!confirm(`Se reemplazarán los datos actuales por ${data.items.length} artículos del respaldo. ¿Continuar?`))return;await dbClear();for(const i of data.items)await dbPut(i);if(data.settings)saveSettings(data.settings);await refresh();toast('Respaldo importado correctamente')}catch(err){alert(`No pude importar el respaldo: ${err.message}`)}finally{e.target.value=''}
+  const file=e.target.files?.[0];if(!file||!canWrite())return;try{const data=JSON.parse(await file.text());if(!Array.isArray(data.items))throw new Error('Formato inválido');if(!confirm(`Se reemplazarán los datos actuales por ${data.items.length} artículos del respaldo. ¿Continuar?`))return;await dbClear();for(const i of data.items)await dbPut(i);if(data.settings)saveSettings(data.settings);await refresh();toast('Respaldo importado correctamente')}catch(err){alert(`No pude importar el respaldo: ${err.message}`)}finally{e.target.value=''}
 });
 
 $('selectAvailable').addEventListener('click',()=>{catalogSelection=new Set(items.filter(i=>i.status==='DISPONIBLE'||i.status==='PUBLICADO').map(i=>i.id));renderCatalog()});
@@ -248,6 +258,17 @@ async function makeCardBlob(i){
 function wrapCanvasText(ctx,text,x,y,maxWidth,lineHeight,maxLines){const words=String(text||'').split(/\s+/);let line='',lines=0;for(let n=0;n<words.length;n++){const test=line+words[n]+' ';if(ctx.measureText(test).width>maxWidth&&n>0){ctx.fillText(line,x,y);line=words[n]+' ';y+=lineHeight;lines++;if(lines>=maxLines-1)break}else line=test}if(lines<maxLines)ctx.fillText(line,x,y)}
 window.downloadCard=async(id)=>{const i=items.find(x=>x.id===id);if(!i)return;const blob=await makeCardBlob(i);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${i.title.replace(/[^a-z0-9]+/gi,'_').slice(0,50)}_Qabum.png`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('Tarjeta descargada')};
 
+function canWrite(){
+  if(window.PazSaleCloud?.getTeam()?.owner_user_id)return true;
+  alert('Para guardar necesitas una sesión activa. Entra en Ajustes → Cuenta y catálogo en vivo. Si ya tienes artículos locales, exporta primero un respaldo.');
+  return false;
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-go-new],[data-tab="new"]')&&!window.PazSaleCloud?.getTeam()?.owner_user_id){
+    e.preventDefault();e.stopImmediatePropagation();showTab('settings');
+    document.getElementById('cloudCard')?.scrollIntoView();toast('Inicia sesión para añadir artículos.');
+  }
+},true);
 function bindNav(){
   document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{if(t.dataset.tab==='new'&&!$('itemId').value)resetItemForm();showTab(t.dataset.tab)}));
   document.querySelectorAll('[data-go-new]').forEach(b=>b.addEventListener('click',()=>{resetItemForm();showTab('new')}));
