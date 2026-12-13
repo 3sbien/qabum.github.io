@@ -144,6 +144,17 @@ async function handleItems(req, res) {
   if (!ctx) return;
 
   if (req.method === 'GET') {
+    if (req.query?.page === '1') {
+      const cursor = req.query.after ?? '';
+      if (typeof cursor !== 'string' || !/^[a-zA-Z0-9_-]{0,150}$/.test(cursor)) return res.status(400).json({error:'invalid_cursor'});
+      const params = new URLSearchParams({select:'id,payload,updated_at',order:'id.asc',limit:'2'});
+      if (cursor) params.set('id','gt.'+cursor);
+      const rows = await dataApiFetch('paz_sale_private_items?'+params,ctx.jwt);
+      if (!Array.isArray(rows)) throw Error('Inventario incompleto');
+      let more = rows.length === 2;
+      if (more && Buffer.byteLength(JSON.stringify(rows)) > 4000000) rows.pop();
+      return res.status(200).json({items:rows,next:more?rows[rows.length-1].id:null});
+    }
     const params = new URLSearchParams({ select: 'id,payload,updated_at', order: 'updated_at.desc' });
     const rows = await dataApiFetch(`paz_sale_private_items?${params}`, ctx.jwt);
     return res.status(200).json({ items: Array.isArray(rows) ? rows : [] });
