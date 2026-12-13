@@ -128,7 +128,22 @@
     document.getElementById('recovery').hidden=true;if(typeof refresh==='function')await refresh();
   }
 
-  async function fetchRemoteRows(){const d=await api('items');if(!Array.isArray(d?.items))throw Error('Respuesta de inventario incompleta');return d.items;}
+  async function fetchRemoteRows(){
+    const rows=[], seen=new Set();
+    let cursor='';
+    do {
+      const page=await api('items?page=1&after='+encodeURIComponent(cursor));
+      if(!Array.isArray(page?.items)) throw Error('Inventario incompleto');
+      for(const row of page.items){
+        if(!row?.payload?.id || seen.has(row.id)) throw Error('Reintenta la sincronización');
+        seen.add(row.id);
+        rows.push(row);
+      }
+      cursor=page.next;
+      if(cursor && cursor!==page.items.at(-1)?.id) throw Error('Página inválida');
+    } while(cursor);
+    return rows;
+  }
   async function saveRemoteItem(item){const result=await api('items',{method:'PUT',body:{item}});if(!result?.ok)throw Error('Guardado sin confirmar');return result;}
   async function deleteRemoteItem(id){return api(`items?id=${encodeURIComponent(id)}`,{method:'DELETE'});}
   async function deleteAllRemote(){return api('items?all=1',{method:'DELETE'});}
