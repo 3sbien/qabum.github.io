@@ -237,9 +237,81 @@ async function handleSettings(req, res) {
   return res.status(200).json({ ok: true, updatedAt });
 }
 
+// Buyer-facing delivery. The database role can read only the two catalog views.
+const catalogSQL = `WITH revision AS (
+  SELECT md5(coalesce((SELECT string_agg(id||':'||updated_at::text,',' ORDER BY id) FROM paz_delivery.items),'') ||
+    coalesce((SELECT updated_at::text FROM paz_delivery.settings LIMIT 1),'')) AS token
+)
+SELECT token, CASE WHEN token <> $1 THEN json_build_object(
+  'settings',(SELECT row_to_json(s) FROM paz_delivery.settings s LIMIT 1),
+  'items',coalesce((SELECT json_agg(json_build_object(
+    'id',id,'title',title,'category',category,'description',description,'status',status,
+    'asking_price',asking_price,'images',ARRAY(SELECT md5(f) FROM jsonb_array_elements_text(photos) WITH ORDINALITY p(f,n) ORDER BY n)
+  ) ORDER BY updated_at DESC,id) FROM paz_delivery.items),'[]'::json)
+) END AS catalog FROM revision`;
+async function catalogRow(query, params) {
+  const host = 'ep-silent-credit-awhuo8p7.c-12.us-east-1.aws.neon.tech';
+  const password = process.env.PAZ_CATALOG_READER;
+  if (!password) throw Error('Catalog unavailable');
+  const response = await fetch('https://'+host+'/sql', {
+    method:'POST', cache:'no-store', signal:AbortSignal.timeout(10000),
+    headers:{'Content-Type':'application/json','Neon-Connection-String':
+      'postgresql://paz_catalog_reader:'+encodeURIComponent(password)+'@'+host+'/neondb?sslmode=require'},
+    body:JSON.stringify({query,params})
+  });
+  if (!response.ok) throw Error('Catalog query '+response.status);
+  return (await response.json()).rows[0];
+}
+async function serveCatalog(req,res,path) {
+  if (req.method!=='GET' && req.method!=='HEAD') return res.status(405).end();
+  res.setHeader('Cache-Control','no-store');
+  try {
+    if (path==='catalog') {
+      const tag = String(req.headers['if-none-match']||'').replace(/^W\//,'').replaceAll('"','');
+      const row = await catalogRow(catalogSQL,[/^[a-f0-9]{32}$/.test(tag)?tag:'']);
+      res.setHeader('ETag','"'+row.token+'"');
+      if (row.token===tag) return res.status(304).end();
+      const catalog = typeof row.catalog==='string'?JSON.parse(row.catalog):row.catalog;
+      if(!catalog?.settings || !Array.isArray(catalog.items)) throw Error('Missing catalog');
+      return res.status(200).json(catalog);
+    }
+    const {id,n,v} = req.query;
+    if (typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id)||
+        typeof n!=='string'||!/^\d$/.test(n)||typeof v!=='string'||!/^[a-f0-9]{32}$/.test(v))
+      return res.status(400).end();
+    const row=await catalogRow('SELECT photos->>$2::int AS src FROM paz_delivery.items WHERE id=$1 AND md5(photos->>$2::int)=$3',[id,n,v]);
+    if (!row?.src) return res.status(404).end();
+    let bytes;
+    if (/^data:image\/(jpeg|jpg|webp|png|avif);base64,/i.test(row.src)) {
+      bytes=Buffer.from(row.src.slice(row.src.indexOf(',')+1),'base64');
+    } else {
+      const url=new URL(row.src);
+      if(url.protocol!=='https:'||!url.hostname.endsWith('.public.blob.vercel-storage.com')||url.port||url.username||url.password)
+        return res.status(422).end();
+      const photo=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!photo.ok||Number(photo.headers.get('content-length'))>10000000)throw Error('Photo unavailable');
+      bytes=Buffer.from(await photo.arrayBuffer());
+    }
+    const {default:sharp}=await import('sharp');
+    const image=await sharp(bytes,{limitInputPixels:40000000}).rotate()
+      .resize({width:900,height:900,fit:'inside',withoutEnlargement:true})
+      .webp({quality:78,effort:4}).toBuffer();
+    res.setHeader('Content-Type','image/webp');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Cache-Control','public, max-age=604800, immutable');
+    res.setHeader('Vercel-CDN-Cache-Control','public, max-age=604800');
+    res.setHeader('Content-Length',image.length);
+    return res.status(200).end(req.method==='HEAD'?undefined:image);
+  } catch(e) {
+    console.error('PAZ catalog delivery',path,e.name);
+    return res.status(503).end();
+  }
+}
+
 export default async function handler(req, res) {
-  noCache(res);
   const path = routePath(req);
+  if(path==='catalog'||path==='photo')return serveCatalog(req,res,path);
+  noCache(res);
   try {
     if (path === 'login') return await handleLogin(req, res);
     if (path === 'signup') return await handleSignup(req, res);
