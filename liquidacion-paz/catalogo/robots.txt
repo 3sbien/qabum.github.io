@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pazventa.qabum.com/sitemap.xml
